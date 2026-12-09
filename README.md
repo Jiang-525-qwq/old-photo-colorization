@@ -42,6 +42,11 @@ python run.py
 
 <https://jiang-525-qwq.github.io/old-photo-colorization/>
 
+详细技术原理 Word 文档：
+
+- [老照片修复与上色技术原理详解.docx](docs/老照片修复与上色技术原理详解.docx)
+- [Markdown 版本](docs/照片修复与上色技术原理.md)
+
 本地构建和检查：
 
 ```powershell
