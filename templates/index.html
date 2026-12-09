@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4efe5">
+  <meta name="description" content="基于深度学习的黑白老照片智能上色系统">
+  <title>拾色 · 老照片智能上色</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="page-glow page-glow-one" aria-hidden="true"></div>
+  <div class="page-glow page-glow-two" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <a class="brand" href="#workbench" aria-label="返回上色工作台">
+      <span class="brand-mark">拾</span>
+      <span>
+        <strong>拾色</strong>
+        <small>OLD PHOTO COLORIZER</small>
+      </span>
+    </a>
+    <div class="header-meta">
+      <span class="course-label">智能媒体技术基础 · 课程实践</span>
+      <span class="topic-label">03 老照片上色</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" id="workbench">
+      <div class="hero-copy">
+        <p class="eyebrow"><span></span> AI MEMORY RESTORATION</p>
+        <h1>让记忆，<br><em>重新有颜色。</em></h1>
+        <p class="hero-lead">
+          保留照片原有的光影与质感，由深度学习模型理解人物、衣物与场景，
+          为黑白旧照生成自然、克制的色彩。
+        </p>
+        <div class="hero-tags" aria-label="项目技术特点">
+          <span>Lab 色彩空间</span>
+          <span>全卷积上色网络</span>
+          <span>本地离线推理</span>
+        </div>
+      </div>
+
+      <div class="color-orbit" aria-hidden="true">
+        <div class="orbit-ring orbit-ring-large"></div>
+        <div class="orbit-ring orbit-ring-small"></div>
+        <div class="memory-card">
+          <span class="memory-kicker">MEMORY / 03</span>
+          <div class="memory-lines">
+            <i></i><i></i><i></i><i></i>
+          </div>
+          <strong>黑白不是终点</strong>
+          <small>把时间交还给色彩</small>
+        </div>
+        <span class="color-dot dot-one"></span>
+        <span class="color-dot dot-two"></span>
+        <span class="color-dot dot-three"></span>
+      </div>
+    </section>
+
+    <section class="workspace" aria-label="老照片上色工作台">
+      <aside class="control-panel">
+        <div class="panel-heading">
+          <div>
+            <span class="step-number">01</span>
+            <h2>导入与调节</h2>
+          </div>
+          <span class="model-status" id="modelStatus" role="status">
+            <i></i><span>检查模型中</span>
+          </span>
+        </div>
+
+        <label class="drop-zone" id="dropZone" for="fileInput">
+          <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/bmp,image/tiff" hidden>
+          <span class="upload-empty" id="uploadEmpty">
+            <span class="upload-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+            <strong>拖入老照片</strong>
+            <span>或点击选择文件</span>
+            <small>JPG / PNG / WebP · 最大 20 MB</small>
+          </span>
+          <span class="upload-preview" id="uploadPreview" hidden>
+            <img id="sourceThumb" alt="待上色老照片预览">
+            <span class="upload-preview-info">
+              <strong id="fileName">old-photo.jpg</strong>
+              <small id="fileMeta">等待处理</small>
+            </span>
+            <span class="change-file">
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M4 6.5h2l1-1.5h6l1 1.5h2a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.4"/>
+                <circle cx="10" cy="10.6" r="2.5" stroke="currentColor" stroke-width="1.4"/>
+              </svg>
+              更换图片
+            </span>
+          </span>
+        </label>
+
+        <div class="sample-section">
+          <div class="section-label">
+            <span>没有素材？试试示例</span>
+            <span>PUBLIC DOMAIN</span>
+          </div>
+          <div class="sample-grid">
+            <button class="sample-card" type="button" data-src="/samples/portrait.jpg" data-name="portrait.jpg">
+              <img src="/samples/portrait.jpg" alt="" loading="lazy">
+              <span>人物肖像</span>
+            </button>
+            <button class="sample-card" type="button" data-src="/samples/migrant-mother.jpg" data-name="migrant-mother.jpg">
+              <img src="/samples/migrant-mother.jpg" alt="" loading="lazy">
+              <span>时代纪实</span>
+            </button>
+            <button class="sample-card" type="button" data-src="/samples/peking-street.jpg" data-name="peking-street.jpg">
+              <img src="/samples/peking-street.jpg" alt="" loading="lazy">
+              <span>城市街景</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="settings">
+          <div class="section-label">
+            <span>上色参数</span>
+            <button class="text-button" id="resetParams" type="button">
+              <svg viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                <path d="M4.3 5.2A6 6 0 1 1 3 10.8M4.3 5.2V2.6M4.3 5.2h2.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              恢复默认
+            </button>
+          </div>
+
+          <label class="range-control">
+            <span>上色强度 <output id="strengthValue">92</output><small>%</small></span>
+            <input id="strength" name="strength" type="range" min="0" max="100" value="92">
+          </label>
+          <label class="range-control">
+            <span>色彩鲜艳度 <output id="saturationValue">105</output><small>%</small></span>
+            <input id="saturation" name="saturation" type="range" min="50" max="180" value="105">
+          </label>
+          <label class="range-control">
+            <span>暖色倾向 <output id="warmthValue">0</output></span>
+            <input id="warmth" name="warmth" type="range" min="-30" max="30" value="0">
+          </label>
+
+          <button class="advanced-toggle" id="advancedToggle" type="button" aria-expanded="false">
+            <span>照片增强选项</span><i></i>
+          </button>
+          <div class="advanced-controls" id="advancedControls">
+            <label class="switch-control">
+              <span><strong>智能降噪</strong><small>减少旧照片颗粒与噪点</small></span>
+              <input id="denoise" name="denoise" type="checkbox" checked>
+              <i aria-hidden="true"></i>
+            </label>
+            <label class="range-control compact">
+              <span>细节对比 <output id="contrastValue">25</output><small>%</small></span>
+              <input id="contrast" name="contrast" type="range" min="0" max="100" value="25">
+            </label>
+            <label class="range-control compact">
+              <span>锐化程度 <output id="sharpenValue">30</output><small>%</small></span>
+              <input id="sharpen" name="sharpen" type="range" min="0" max="100" value="30">
+            </label>
+          </div>
+        </div>
+
+        <button class="primary-button" id="processButton" type="button">
+          <span class="button-label">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.64 5.64l2.12 2.12m8.48 8.48 2.12 2.12m0-12.72-2.12 2.12m-8.48 8.48-2.12 2.12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+              <circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="1.6"/>
+            </svg>
+            开始智能上色
+          </span>
+          <span class="button-spinner" aria-hidden="true"></span>
+        </button>
+        <p class="privacy-note">图片仅在本机处理，不会上传至第三方服务器。</p>
+      </aside>
+
+      <section class="preview-panel">
+        <div class="panel-heading preview-heading">
+          <div>
+            <span class="step-number">02</span>
+            <h2>对比与结果</h2>
+          </div>
+          <div class="preview-tools">
+            <span class="live-preview-badge" id="livePreviewBadge" hidden>
+              <i></i><span>实时预览已开启</span>
+            </span>
+            <div class="compare-legend" id="compareLegend" hidden>
+              <span><i class="legend-before"></i>原始</span>
+              <span><i class="legend-after"></i>上色</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="compare-frame is-empty" id="compareFrame">
+          <div class="empty-preview" id="emptyPreview">
+            <div class="empty-photo" aria-hidden="true">
+              <div class="empty-sun"></div>
+              <div class="empty-hills"></div>
+              <span>YOUR MEMORY</span>
+            </div>
+            <strong>等待一张老照片</strong>
+            <p>导入图片后，在这里拖动分割线查看上色前后对比</p>
+          </div>
+
+          <div class="comparison" id="comparison" hidden>
+            <img class="compare-image" id="beforeImage" alt="原始黑白照片">
+            <div class="after-clip" id="afterClip">
+              <img class="compare-image" id="afterImage" alt="AI 上色后的照片">
+            </div>
+            <div class="compare-divider" id="compareDivider" aria-hidden="true">
+              <span>
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="m9 7-5 5 5 5m6-10 5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+            </div>
+            <input class="compare-slider" id="compareSlider" type="range" min="0" max="100" value="50" aria-label="拖动查看上色前后对比">
+            <span class="compare-label before-label">BEFORE</span>
+            <span class="compare-label after-label">COLORIZED</span>
+          </div>
+
+          <div class="live-update-indicator" id="liveUpdateIndicator" hidden>
+            <i></i><span>更新预览中</span>
+          </div>
+
+          <div class="processing-overlay" id="processingOverlay" hidden>
+            <div class="processing-visual" aria-hidden="true">
+              <span></span><span></span><span></span>
+              <i></i>
+            </div>
+            <strong id="processingTitle">正在为记忆上色</strong>
+            <p id="processingMessage">分析照片内容并预测色彩分布...</p>
+            <div class="processing-track"><i></i></div>
+          </div>
+        </div>
+
+        <div class="result-summary" id="resultSummary" hidden>
+          <div class="result-title">
+            <span class="success-mark" aria-hidden="true">✓</span>
+            <div>
+              <strong>上色完成</strong>
+              <small id="resultCaption">模型已完成色彩生成</small>
+            </div>
+          </div>
+          <div class="result-actions">
+            <a class="download-button" id="downloadButton" href="#" download>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              下载彩色照片
+            </a>
+            <button class="reset-button" id="resetButton" type="button">重新开始</button>
+          </div>
+        </div>
+
+        <div class="metrics" id="metrics" hidden>
+          <article class="metric-card">
+            <span>处理耗时</span>
+            <strong id="metricTime">--</strong>
+            <small>从预处理到输出</small>
+          </article>
+          <article class="metric-card">
+            <span>色彩丰富度</span>
+            <strong><em id="metricBefore">--</em><i>→</i><b id="metricAfter">--</b></strong>
+            <small>数值越高色彩越丰富</small>
+          </article>
+          <article class="metric-card">
+            <span>平均饱和度</span>
+            <strong id="metricSaturation">--</strong>
+            <small>自然克制的色彩输出</small>
+          </article>
+          <article class="metric-card">
+            <span>输出分辨率</span>
+            <strong id="metricResolution">--</strong>
+            <small>保持原图尺寸比例</small>
+          </article>
+        </div>
+
+        <div class="algorithm-note">
+          <span class="note-index">HOW IT WORKS</span>
+          <p>
+            模型只预测照片的色彩信息，原图亮度会被完整保留并重新组合，
+            因此人物的面部结构、衣物纹理与场景明暗不会被生成模型改写。
+          </p>
+          <span class="note-tag" id="modelTag">SIGGRAPH'17 · ONNX</span>
+        </div>
+      </section>
+    </section>
+
+    <section class="pipeline" aria-labelledby="pipelineTitle">
+      <div class="section-intro">
+        <p class="eyebrow"><span></span> INSIDE THE MODEL</p>
+        <h2 id="pipelineTitle">三步，让历史重新显影</h2>
+        <p>从灰度结构到自然色彩，每一步都围绕“还原”而不是“重绘”。</p>
+      </div>
+      <div class="pipeline-grid">
+        <article class="pipeline-card">
+          <span class="pipeline-index">01</span>
+          <div class="pipeline-icon icon-light" aria-hidden="true"></div>
+          <h3>提取亮度结构</h3>
+          <p>在 Lab 色彩空间中分离 L 亮度通道，保留照片原有轮廓、光影与噪点特征。</p>
+          <small>LIGHTNESS PRESERVATION</small>
+        </article>
+        <article class="pipeline-card featured">
+          <span class="pipeline-index">02</span>
+          <div class="pipeline-icon icon-network" aria-hidden="true">
+            <i></i><i></i><i></i>
+          </div>
+          <h3>预测 a / b 色彩</h3>
+          <p>全卷积网络将灰度内容编码为语义特征，并预测每个区域的色彩分布概率。</p>
+          <small>SEMANTIC COLOR PRIORS</small>
+        </article>
+        <article class="pipeline-card">
+          <span class="pipeline-index">03</span>
+          <div class="pipeline-icon icon-color" aria-hidden="true"><i></i></div>
+          <h3>融合与细节增强</h3>
+          <p>将色彩与原亮度重组，再应用降噪、局部对比和轻度锐化，生成最终照片。</p>
+          <small>POST-PROCESSING</small>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div>
+      <strong>拾色团队</strong>
+      <p>组长：谭娜 · 组员：李波溶、燕佳鑫</p>
+    </div>
+    <div class="footer-course">
+      <span>《智能媒体技术基础》课程实践大作业</span>
+      <span>选题 03 · 老照片上色</span>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="alert" aria-live="assertive" hidden>
+    <span class="toast-icon">!</span>
+    <span id="toastMessage"></span>
+    <button id="toastClose" type="button" aria-label="关闭提示">×</button>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
