@@ -39,6 +39,7 @@ def main() -> None:
     copy_file(ROOT / "static" / "css" / "style.css", OUTPUT / "static" / "css" / "style.css")
     copy_file(ROOT / "static" / "favicon.svg", OUTPUT / "static" / "favicon.svg")
     copy_file(ROOT / "web" / "app.js", OUTPUT / "static" / "js" / "app.js")
+    copy_file(ROOT / "web" / "worker.js", OUTPUT / "static" / "js" / "worker.js")
 
     for image in (ROOT / "samples").glob("*.jpg"):
         copy_file(image, OUTPUT / "samples" / image.name)

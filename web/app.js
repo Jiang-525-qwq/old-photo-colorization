@@ -1,12 +1,11 @@
-import * as ort from "../../onnxruntime/ort.wasm.min.mjs";
-
-ort.env.wasm.wasmPaths = new URL("../../onnxruntime/", import.meta.url).href;
-ort.env.wasm.numThreads = 1;
-ort.env.logLevel = "error";
-
 const MODEL_URL = new URL("../../models/siggraph17-fp16.onnx", import.meta.url).href;
 const MODEL_INPUT_SIZE = 256;
 const MAX_RENDER_SIDE = 1200;
+const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+const pendingInference = new Map();
+let inferenceSequence = 0;
+let modelReadyResolve = null;
+let modelReadyReject = null;
 
 const state = {
   file: null,
@@ -15,6 +14,7 @@ const state = {
   bitmapPromise: null,
   busy: false,
   modelSession: null,
+  modelReady: false,
   modelPromise: null,
   source: null,
   baseRgb: null,
@@ -22,6 +22,10 @@ const state = {
   rendered: false,
   inferenceMs: 0,
   liveTimer: null,
+  processingStartedAt: 0,
+  processingClock: null,
+  processingPulse: null,
+  progress: 0,
 };
 
 const elements = {
@@ -36,6 +40,9 @@ const elements = {
   processingOverlay: document.querySelector("#processingOverlay"),
   processingTitle: document.querySelector("#processingTitle"),
   processingMessage: document.querySelector("#processingMessage"),
+  processingProgressBar: document.querySelector("#processingProgressBar"),
+  processingProgressLabel: document.querySelector("#processingProgressLabel"),
+  processingElapsed: document.querySelector("#processingElapsed"),
   compareFrame: document.querySelector("#compareFrame"),
   emptyPreview: document.querySelector("#emptyPreview"),
   comparison: document.querySelector("#comparison"),
@@ -127,53 +134,77 @@ function setModelStatus(kind, text) {
   elements.modelStatus.querySelector("span").textContent = text;
 }
 
-async function fetchModelBuffer() {
-  const response = await fetch(MODEL_URL);
-  if (!response.ok) throw new Error(`模型下载失败（${response.status}）`);
-  const total = Number(response.headers.get("Content-Length")) || 0;
-  if (!response.body) return response.arrayBuffer();
-
-  const reader = response.body.getReader();
-  const chunks = [];
-  let received = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received += value.length;
-    if (total) {
-      setModelStatus("loading", `模型 ${Math.round((received / total) * 100)}%`);
+worker.onmessage = (event) => {
+  const message = event.data;
+  if (message.type === "model-progress") {
+    const percent = Math.round(message.percent);
+    setModelStatus("loading", `模型 ${percent}%`);
+    if (state.busy) {
+      setProcessingProgress(8 + (message.percent / 100) * 42);
+      elements.processingMessage.textContent = `首次加载模型 ${percent}%，请稍候...`;
     }
+    return;
   }
-  const buffer = new Uint8Array(received);
-  let offset = 0;
-  chunks.forEach((chunk) => {
-    buffer.set(chunk, offset);
-    offset += chunk.length;
-  });
-  return buffer.buffer;
-}
-
-async function ensureModel() {
-  if (state.modelSession) return state.modelSession;
-  if (state.modelPromise) return state.modelPromise;
-
-  state.modelPromise = (async () => {
-    setModelStatus("loading", "加载模型中");
-    const buffer = await fetchModelBuffer();
-    setModelStatus("loading", "初始化模型");
-    state.modelSession = await ort.InferenceSession.create(buffer, {
-      executionProviders: ["wasm"],
-      graphOptimizationLevel: "all",
-    });
+  if (message.type === "model-ready") {
+    state.modelReady = true;
+    state.modelPromise = null;
     setModelStatus("ready", "模型就绪");
-    return state.modelSession;
-  })().catch((error) => {
+    modelReadyResolve?.();
+    modelReadyResolve = null;
+    modelReadyReject = null;
+    return;
+  }
+  if (message.type === "model-error") {
+    state.modelReady = false;
     state.modelPromise = null;
     setModelStatus("error", "模型加载失败");
-    throw error;
+    modelReadyReject?.(new Error(message.error || "模型加载失败"));
+    modelReadyResolve = null;
+    modelReadyReject = null;
+    return;
+  }
+  if (message.type === "inference-result" || message.type === "inference-error") {
+    const request = pendingInference.get(message.id);
+    if (!request) return;
+    pendingInference.delete(message.id);
+    if (message.type === "inference-result") {
+      request.resolve(message.ab);
+    } else {
+      request.reject(new Error(message.error || "浏览器推理失败"));
+    }
+  }
+};
+
+worker.onerror = (event) => {
+  const error = new Error(event.message || "浏览器 Worker 运行失败");
+  setModelStatus("error", "模型加载失败");
+  modelReadyReject?.(error);
+  modelReadyResolve = null;
+  modelReadyReject = null;
+  pendingInference.forEach((request) => request.reject(error));
+  pendingInference.clear();
+};
+
+async function ensureModel() {
+  if (state.modelReady) return;
+  if (state.modelPromise) return state.modelPromise;
+  state.modelPromise = new Promise((resolve, reject) => {
+    modelReadyResolve = resolve;
+    modelReadyReject = reject;
+    worker.postMessage({ type: "load-model", modelUrl: MODEL_URL });
   });
   return state.modelPromise;
+}
+
+function runInference(input) {
+  const id = ++inferenceSequence;
+  return new Promise((resolve, reject) => {
+    pendingInference.set(id, { resolve, reject });
+    worker.postMessage(
+      { type: "inference", id, input, inputSize: MODEL_INPUT_SIZE },
+      [input.buffer],
+    );
+  });
 }
 
 function clearResult() {
@@ -269,10 +300,45 @@ function loadSample(button) {
     });
 }
 
+function setProcessingProgress(value) {
+  state.progress = Math.max(state.progress, Math.min(100, Number(value) || 0));
+  elements.processingProgressBar.style.width = `${state.progress}%`;
+  elements.processingProgressLabel.textContent = `${Math.round(state.progress)}%`;
+}
+
+function startProcessingClock() {
+  state.processingStartedAt = performance.now();
+  elements.processingElapsed.textContent = "0.0 秒";
+  clearInterval(state.processingClock);
+  state.processingClock = setInterval(() => {
+    const seconds = (performance.now() - state.processingStartedAt) / 1000;
+    elements.processingElapsed.textContent = `${seconds.toFixed(1)} 秒`;
+  }, 100);
+}
+
+function startProgressPulse(from, limit) {
+  setProcessingProgress(from);
+  clearInterval(state.processingPulse);
+  state.processingPulse = setInterval(() => {
+    if (state.progress < limit) {
+      setProcessingProgress(Math.min(limit, state.progress + 1.2));
+    }
+  }, 600);
+}
+
+function stopProcessingFeedback() {
+  clearInterval(state.processingClock);
+  clearInterval(state.processingPulse);
+  state.processingClock = null;
+  state.processingPulse = null;
+}
+
 function setBusy(busy) {
   state.busy = busy;
   elements.processButton.disabled = busy;
   elements.processButton.classList.toggle("is-loading", busy);
+  elements.processButton.setAttribute("aria-busy", String(busy));
+  elements.compareFrame.setAttribute("aria-busy", String(busy));
   elements.processingOverlay.hidden = !busy;
   elements.resetParams.disabled = busy;
   document.querySelectorAll(".settings input").forEach((input) => {
@@ -281,10 +347,18 @@ function setBusy(busy) {
   document.querySelectorAll(".sample-card").forEach((button) => {
     button.disabled = busy;
   });
+  if (busy) {
+    state.progress = 0;
+    setProcessingProgress(0);
+    startProcessingClock();
+  } else {
+    stopProcessingFeedback();
+  }
 }
 
 function startProcessingMessages() {
   clearInterval(processingTimer);
+  startProgressPulse(6, 45);
   const messages = [
     ["正在准备照片", "读取图像并保留原始明暗结构..."],
     ["正在运行上色模型", "浏览器本地推理，照片不会上传..."],
@@ -658,26 +732,32 @@ async function processImage() {
   clearResult();
   try {
     await ensureModel();
+    setProcessingProgress(48);
     if (!state.bitmap) {
       state.bitmap = await state.bitmapPromise;
     }
     elements.processingTitle.textContent = "正在分析照片";
     elements.processingMessage.textContent = "读取图像并计算 Lab 亮度通道...";
     state.source = prepareSource();
+    setProcessingProgress(56);
     const input = buildModelInput();
-    const tensor = new ort.Tensor("float32", input, [1, 1, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE]);
+    setProcessingProgress(62);
+    startProgressPulse(64, 88);
     const inferenceStarted = performance.now();
-    const result = await state.modelSession.run({
-      [state.modelSession.inputNames[0]]: tensor,
-    });
+    const ab = await runInference(input);
     state.inferenceMs = performance.now() - inferenceStarted;
-    const ab = result[state.modelSession.outputNames[0]].data;
+    setProcessingProgress(90);
     elements.processingTitle.textContent = "正在生成色彩";
     elements.processingMessage.textContent = "合成色彩通道并保留原始光影...";
     await new Promise((resolve) => requestAnimationFrame(resolve));
     state.baseRgb = synthesizeBase(state.source, ab);
+    setProcessingProgress(94);
     state.blurredRgb = blurRgb(state.baseRgb, state.source.width, state.source.height);
+    setProcessingProgress(98);
     renderAdjusted(false);
+    await elements.afterImage.decode?.().catch(() => {});
+    setProcessingProgress(100);
+    await new Promise((resolve) => setTimeout(resolve, 220));
   } catch (error) {
     clearResult();
     showToast(error.message || "浏览器上色失败，请刷新页面重试");

@@ -1342,9 +1342,16 @@ input[type="range"]:focus-visible {
   font-size: 10px;
 }
 
+.processing-progress-row {
+  width: min(250px, 72%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .processing-track {
-  width: 170px;
-  height: 2px;
+  width: 100%;
+  height: 4px;
   overflow: hidden;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.13);
@@ -1352,16 +1359,37 @@ input[type="range"]:focus-visible {
 
 .processing-track i {
   display: block;
-  width: 42%;
+  width: 0;
   height: 100%;
   border-radius: inherit;
-  background: var(--coral);
-  animation: loading 1.5s ease-in-out infinite;
+  background: linear-gradient(90deg, var(--coral), var(--gold));
+  box-shadow: 0 0 12px rgba(223, 91, 69, 0.55);
+  transition: width 260ms ease;
 }
 
-@keyframes loading {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(340%); }
+.processing-progress-row > span {
+  width: 32px;
+  color: rgba(255, 255, 255, 0.72);
+  font-family: Georgia, serif;
+  font-size: 9px;
+  text-align: right;
+}
+
+.processing-meta {
+  width: min(250px, 72%);
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: rgba(255, 255, 255, 0.36);
+  font-size: 8px;
+}
+
+.processing-meta span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .result-summary {

@@ -234,7 +234,14 @@
             </div>
             <strong id="processingTitle">正在为记忆上色</strong>
             <p id="processingMessage">分析照片内容并预测色彩分布...</p>
-            <div class="processing-track"><i></i></div>
+            <div class="processing-progress-row">
+              <div class="processing-track"><i id="processingProgressBar"></i></div>
+              <span id="processingProgressLabel">0%</span>
+            </div>
+            <div class="processing-meta">
+              <span>照片仅在本地处理，请勿重复点击</span>
+              <span id="processingElapsed">0.0 秒</span>
+            </div>
           </div>
         </div>
 

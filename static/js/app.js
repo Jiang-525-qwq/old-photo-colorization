@@ -22,6 +22,9 @@ const elements = {
   processingOverlay: document.querySelector("#processingOverlay"),
   processingTitle: document.querySelector("#processingTitle"),
   processingMessage: document.querySelector("#processingMessage"),
+  processingProgressBar: document.querySelector("#processingProgressBar"),
+  processingProgressLabel: document.querySelector("#processingProgressLabel"),
+  processingElapsed: document.querySelector("#processingElapsed"),
   compareFrame: document.querySelector("#compareFrame"),
   emptyPreview: document.querySelector("#emptyPreview"),
   comparison: document.querySelector("#comparison"),
@@ -65,6 +68,10 @@ const sliders = {
 let toastTimer = null;
 let processingMessages = [];
 let processingTimer = null;
+let processingClock = null;
+let processingPulse = null;
+let processingStartedAt = 0;
+let currentProgress = 0;
 
 function formatBytes(bytes) {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
@@ -269,10 +276,45 @@ elements.resetParams.addEventListener("click", () => {
 
 elements.denoise.addEventListener("change", () => scheduleLivePreview());
 
+function setProcessingProgress(value) {
+  currentProgress = Math.max(currentProgress, Math.min(100, Number(value) || 0));
+  elements.processingProgressBar.style.width = `${currentProgress}%`;
+  elements.processingProgressLabel.textContent = `${Math.round(currentProgress)}%`;
+}
+
+function startProcessingClock() {
+  processingStartedAt = performance.now();
+  elements.processingElapsed.textContent = "0.0 秒";
+  clearInterval(processingClock);
+  processingClock = setInterval(() => {
+    const seconds = (performance.now() - processingStartedAt) / 1000;
+    elements.processingElapsed.textContent = `${seconds.toFixed(1)} 秒`;
+  }, 100);
+}
+
+function startProgressPulse(from, limit) {
+  setProcessingProgress(from);
+  clearInterval(processingPulse);
+  processingPulse = setInterval(() => {
+    if (currentProgress < limit) {
+      setProcessingProgress(Math.min(limit, currentProgress + 1.4));
+    }
+  }, 500);
+}
+
+function stopProcessingFeedback() {
+  clearInterval(processingClock);
+  clearInterval(processingPulse);
+  processingClock = null;
+  processingPulse = null;
+}
+
 function setBusy(busy) {
   state.busy = busy;
   elements.processButton.disabled = busy;
   elements.processButton.classList.toggle("is-loading", busy);
+  elements.processButton.setAttribute("aria-busy", String(busy));
+  elements.compareFrame.setAttribute("aria-busy", String(busy));
   elements.processingOverlay.hidden = !busy;
   elements.resetParams.disabled = busy;
   document.querySelectorAll(".settings input").forEach((input) => {
@@ -281,10 +323,18 @@ function setBusy(busy) {
   document.querySelectorAll(".sample-card").forEach((button) => {
     button.disabled = busy;
   });
+  if (busy) {
+    currentProgress = 0;
+    setProcessingProgress(0);
+    startProcessingClock();
+  } else {
+    stopProcessingFeedback();
+  }
 }
 
 function startProcessingMessages() {
   clearInterval(processingTimer);
+  startProgressPulse(8, 40);
   processingMessages = [
     ["正在分析画面", "识别照片中的人物、衣物与场景结构..."],
     ["正在预测色彩", "在 Lab 色彩空间中计算像素的色彩分布..."],
@@ -408,25 +458,29 @@ function updateMetrics(metrics) {
 }
 
 function completeResult(data) {
-  elements.afterImage.onload = () => {
-    state.resultUrl = data.image_url;
-    state.baseId = data.result_id;
-    state.liveReady = true;
-    elements.afterClip.style.display = "";
-    elements.compareDivider.style.display = "";
-    elements.compareSlider.disabled = false;
-    elements.compareLegend.hidden = false;
-    elements.resultSummary.hidden = false;
-    elements.downloadButton.href = data.image_url;
-    elements.downloadButton.download = data.download_name || "colorized.png";
-    updateMetrics(data.metrics);
-    setLiveStatus("ready");
-    elements.afterImage.onload = null;
-  };
-  elements.afterImage.onerror = () => {
-    showToast("上色结果加载失败，请重试");
-  };
-  elements.afterImage.src = `${data.image_url}?v=${Date.now()}`;
+  return new Promise((resolve, reject) => {
+    elements.afterImage.onload = () => {
+      state.resultUrl = data.image_url;
+      state.baseId = data.result_id;
+      state.liveReady = true;
+      elements.afterClip.style.display = "";
+      elements.compareDivider.style.display = "";
+      elements.compareSlider.disabled = false;
+      elements.compareLegend.hidden = false;
+      elements.resultSummary.hidden = false;
+      elements.downloadButton.href = data.image_url;
+      elements.downloadButton.download = data.download_name || "colorized.png";
+      updateMetrics(data.metrics);
+      setLiveStatus("ready");
+      elements.afterImage.onload = null;
+      resolve();
+    };
+    elements.afterImage.onerror = () => {
+      elements.afterImage.onerror = null;
+      reject(new Error("上色结果加载失败，请重试"));
+    };
+    elements.afterImage.src = `${data.image_url}?v=${Date.now()}`;
+  });
 }
 
 async function processImage() {
@@ -449,6 +503,7 @@ async function processImage() {
   formData.append("contrast", sliders.contrast.input.value);
   formData.append("sharpen", sliders.sharpen.input.value);
   formData.append("denoise", String(elements.denoise.checked));
+  startProgressPulse(42, 88);
 
   try {
     const response = await fetch("/api/colorize", {
@@ -462,7 +517,10 @@ async function processImage() {
     if (!response.ok || !data.ok) {
       throw new Error(data.error || `处理失败（${response.status}）`);
     }
-    completeResult(data);
+    setProcessingProgress(92);
+    await completeResult(data);
+    setProcessingProgress(100);
+    await new Promise((resolve) => setTimeout(resolve, 220));
   } catch (error) {
     showToast(error.message || "处理失败，请稍后重试");
   } finally {
