@@ -55,6 +55,7 @@ class ColorizationBase:
     ab: np.ndarray
     colorfulness_before: float
     inference_ms: float
+    denoise_level: float
 
 
 class PhotoColorizer:
@@ -123,13 +124,7 @@ class PhotoColorizer:
         self.load()
         source_lab = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2LAB)
         source_l = source_lab[:, :, 0].copy()
-        denoised_l = cv2.fastNlMeansDenoising(
-            source_l,
-            None,
-            h=3,
-            templateWindowSize=7,
-            searchWindowSize=21,
-        )
+        denoised_l, denoise_level = _denoise_luminance(source_l)
 
         started = perf_counter()
         with self._inference_lock:
@@ -142,6 +137,7 @@ class PhotoColorizer:
             ab=ab,
             colorfulness_before=_colorfulness(image_bgr),
             inference_ms=inference_ms,
+            denoise_level=denoise_level,
         )
 
     def render(
@@ -214,6 +210,7 @@ class PhotoColorizer:
             "colorfulness_after": round(_colorfulness(output), 1),
             "saturation_percent": round(_mean_saturation(output), 1),
             "luminance_mae": round(float(np.mean(np.abs(output_l.astype(np.float32) - source_l))), 2),
+            "denoise_level": round(base.denoise_level, 1) if opts.denoise else 0.0,
             "parameters": asdict(opts),
         }
 
@@ -254,6 +251,30 @@ def _colorfulness(image_bgr: np.ndarray) -> float:
         np.sqrt(rg.std() ** 2 + yb.std() ** 2)
         + 0.3 * np.sqrt(rg.mean() ** 2 + yb.mean() ** 2)
     )
+
+
+def _denoise_luminance(lightness: np.ndarray) -> tuple[np.ndarray, float]:
+    """Estimate grain level and denoise while preserving strong edges."""
+
+    height, width = lightness.shape
+    scale = min(1.0, 800.0 / max(height, width))
+    sample = cv2.resize(
+        lightness,
+        (max(1, round(width * scale)), max(1, round(height * scale))),
+        interpolation=cv2.INTER_AREA,
+    )
+    laplacian = cv2.Laplacian(sample, cv2.CV_32F)
+    median = float(np.median(laplacian))
+    mad = float(np.median(np.abs(laplacian - median)))
+    strength = float(np.clip(mad * 1.5, 6.0, 12.0))
+    denoised = cv2.fastNlMeansDenoising(
+        lightness,
+        None,
+        h=strength,
+        templateWindowSize=7,
+        searchWindowSize=21,
+    )
+    return denoised, strength
 
 
 def _mean_saturation(image_bgr: np.ndarray) -> float:

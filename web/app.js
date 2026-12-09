@@ -18,7 +18,9 @@ const state = {
   modelPromise: null,
   source: null,
   baseRgb: null,
+  denoisedBaseRgb: null,
   blurredRgb: null,
+  denoisedBlurredRgb: null,
   rendered: false,
   inferenceMs: 0,
   liveTimer: null,
@@ -212,7 +214,9 @@ function clearResult() {
   state.liveTimer = null;
   state.source = null;
   state.baseRgb = null;
+  state.denoisedBaseRgb = null;
   state.blurredRgb = null;
+  state.denoisedBlurredRgb = null;
   state.rendered = false;
   elements.resultSummary.hidden = true;
   elements.metrics.hidden = true;
@@ -485,47 +489,60 @@ function prepareSource() {
     Math.max(0, beforeRgSq / count - rgMean * rgMean)
       + Math.max(0, beforeYbSq / count - ybMean * ybMean),
   ) + 0.3 * Math.sqrt(rgMean * rgMean + ybMean * ybMean);
+  const denoisedGray = denoiseGray(gray, outputWidth, outputHeight);
+  const denoisedL = new Float32Array(count);
+  for (let index = 0; index < count; index += 1) {
+    denoisedL[index] = labLut[denoisedGray[index]];
+  }
 
   return {
     width: outputWidth,
     height: outputHeight,
     pixels,
     gray,
-    denoisedGray: blurGray(gray, outputWidth, outputHeight),
+    denoisedGray,
     sourceL,
+    denoisedL,
     colorfulnessBefore,
   };
 }
 
-function blurGray(gray, width, height) {
-  const temp = new Uint8Array(gray.length);
+function denoiseGray(gray, width, height) {
   const result = new Uint8Array(gray.length);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      let total = 0;
-      let count = 0;
-      for (let dx = -1; dx <= 1; dx += 1) {
-        const sx = x + dx;
-        if (sx >= 0 && sx < width) {
-          total += gray[y * width + sx];
-          count += 1;
-        }
-      }
-      temp[y * width + x] = total / count;
+  const radius = 2;
+  const sigmaSpatial = 1.5;
+  const sigmaRange = 20;
+  const spatial = [];
+  for (let dy = -radius; dy <= radius; dy += 1) {
+    for (let dx = -radius; dx <= radius; dx += 1) {
+      spatial.push({
+        dx,
+        dy,
+        weight: Math.exp(-(dx * dx + dy * dy) / (2 * sigmaSpatial * sigmaSpatial)),
+      });
     }
   }
+  const rangeWeights = new Float32Array(256);
+  for (let diff = 0; diff < 256; diff += 1) {
+    rangeWeights[diff] = Math.exp(-(diff * diff) / (2 * sigmaRange * sigmaRange));
+  }
+
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      let total = 0;
-      let count = 0;
-      for (let dy = -1; dy <= 1; dy += 1) {
-        const sy = y + dy;
-        if (sy >= 0 && sy < height) {
-          total += temp[sy * width + x];
-          count += 1;
+      const center = gray[y * width + x];
+      let weighted = 0;
+      let weightTotal = 0;
+      for (const sample of spatial) {
+        const sx = x + sample.dx;
+        const sy = y + sample.dy;
+        if (sx >= 0 && sx < width && sy >= 0 && sy < height) {
+          const value = gray[sy * width + sx];
+          const weight = sample.weight * rangeWeights[Math.abs(value - center)];
+          weighted += value * weight;
+          weightTotal += weight;
         }
       }
-      result[y * width + x] = total / count;
+      result[y * width + x] = weighted / weightTotal;
     }
   }
   return result;
@@ -630,15 +647,16 @@ function renderAdjusted(live = false) {
   if (!state.source || !state.baseRgb) return;
   const started = performance.now();
   const { width, height, gray, denoisedGray } = state.source;
-  const selectedGray = elements.denoise.checked ? denoisedGray : gray;
+  const useDenoise = elements.denoise.checked;
+  const selectedGray = useDenoise ? denoisedGray : gray;
+  const base = useDenoise ? state.denoisedBaseRgb : state.baseRgb;
+  const blur = useDenoise ? state.denoisedBlurredRgb : state.blurredRgb;
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d", { willReadFrequently: true });
   const imageData = context.createImageData(width, height);
   const output = imageData.data;
-  const base = state.baseRgb;
-  const blur = state.blurredRgb;
 
   const strength = Number(sliders.strength.input.value) / 100;
   const saturation = Number(sliders.saturation.input.value) / 100;
@@ -752,8 +770,18 @@ async function processImage() {
     await new Promise((resolve) => requestAnimationFrame(resolve));
     state.baseRgb = synthesizeBase(state.source, ab);
     setProcessingProgress(94);
+    state.denoisedBaseRgb = synthesizeBase(
+      { ...state.source, sourceL: state.source.denoisedL },
+      ab,
+    );
+    setProcessingProgress(96);
     state.blurredRgb = blurRgb(state.baseRgb, state.source.width, state.source.height);
-    setProcessingProgress(98);
+    state.denoisedBlurredRgb = blurRgb(
+      state.denoisedBaseRgb,
+      state.source.width,
+      state.source.height,
+    );
+    setProcessingProgress(99);
     renderAdjusted(false);
     await elements.afterImage.decode?.().catch(() => {});
     setProcessingProgress(100);

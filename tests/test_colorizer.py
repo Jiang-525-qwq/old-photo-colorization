@@ -47,6 +47,25 @@ def test_strength_zero_produces_neutral_output(colorizer, grayscale_portrait):
     assert result.metrics["luminance_mae"] < 1.0
 
 
+def test_denoise_reduces_high_frequency_noise(colorizer, grayscale_portrait):
+    base = colorizer.predict_base(grayscale_portrait)
+    without_denoise = colorizer.render(
+        base,
+        ColorizeOptions(denoise=False, sharpen=0, contrast=0),
+    ).image
+    with_denoise = colorizer.render(
+        base,
+        ColorizeOptions(denoise=True, sharpen=0, contrast=0),
+    ).image
+
+    def laplacian_variance(image):
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        return float(cv2.Laplacian(gray, cv2.CV_64F).var())
+
+    assert base.denoise_level >= 6
+    assert laplacian_variance(with_denoise) < laplacian_variance(without_denoise) * 0.9
+
+
 def test_options_are_clamped():
     options = ColorizeOptions(
         strength=2,
