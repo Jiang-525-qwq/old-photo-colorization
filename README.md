@@ -34,6 +34,24 @@ python run.py
 
 环境要求：Python 3.10 及以上。首次载入模型约需 1 秒，普通 CPU 上一张约 200 万像素照片的处理时间通常为 1–3 秒。
 
+## GitHub Pages 浏览器版
+
+仓库包含一个无需 Python 后端的静态版本。GitHub Actions 会把页面、ONNX Runtime Web、示例图片和 FP16 模型打包到 GitHub Pages，模型推理直接在浏览器 WebAssembly 中完成，上传照片不会发送到任何服务器。
+
+公开地址：
+
+<https://jiang-525-qwq.github.io/old-photo-colorization/>
+
+本地构建和检查：
+
+```powershell
+npm ci
+python scripts/build_pages.py
+python scripts/serve_pages.py --port 8010
+```
+
+浏览器首次需要下载约 65 MB 模型并初始化 WebAssembly；第一次上色通常需要约 10–15 秒，之后调节参数约 0.1 秒更新。为保证浏览器性能，网页版输出长边上限为 1200 像素。
+
 ## 使用方法
 
 1. 拖入自己的照片，或选择内置示例。

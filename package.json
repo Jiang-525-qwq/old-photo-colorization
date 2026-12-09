@@ -1,0 +1,12 @@
+{
+  "name": "old-photo-colorization-pages",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Browser-only GitHub Pages build for the old photo colorizer",
+  "scripts": {
+    "pages:build": "python scripts/build_pages.py"
+  },
+  "devDependencies": {
+    "onnxruntime-web": "1.31.1"
+  }
+}

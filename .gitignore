@@ -23,3 +23,5 @@ models/siggraph17-int8.onnx
 .edge-profile/
 .edge-mobile-profile*/
 showcase/*-test.jpg
+node_modules/
+_site/
