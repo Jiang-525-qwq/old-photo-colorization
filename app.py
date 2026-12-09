@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from threading import Lock
 import time
+from time import perf_counter
 from uuid import uuid4
 
 import cv2
@@ -87,7 +88,11 @@ def _parse_options(form) -> ColorizeOptions:
 
 def _cleanup_outputs(max_age_seconds: int = 7200, keep: int = 80) -> None:
     now = time.time()
-    files = sorted(OUTPUT_DIR.glob("*.png"), key=lambda item: item.stat().st_mtime, reverse=True)
+    files = sorted(
+        [*OUTPUT_DIR.glob("*.jpg"), *OUTPUT_DIR.glob("*.png"), *OUTPUT_DIR.glob("*.webp")],
+        key=lambda item: item.stat().st_mtime,
+        reverse=True,
+    )
     for index, path in enumerate(files):
         try:
             expired = now - path.stat().st_mtime > max_age_seconds
@@ -115,11 +120,15 @@ def _get_base(result_id: str):
 
 
 def _write_result(result, result_id: str) -> str:
-    encoded, buffer = cv2.imencode(".png", result.image)
+    encoded, buffer = cv2.imencode(
+        ".jpg",
+        result.image,
+        [cv2.IMWRITE_JPEG_QUALITY, 94],
+    )
     if not encoded:
         raise ValueError("结果编码失败")
-    (OUTPUT_DIR / f"{result_id}.png").write_bytes(buffer.tobytes())
-    return f"/outputs/{result_id}.png"
+    (OUTPUT_DIR / f"{result_id}.jpg").write_bytes(buffer.tobytes())
+    return f"/outputs/{result_id}.jpg"
 
 
 @app.get("/")
@@ -179,6 +188,7 @@ def serve_sample(filename: str):
 
 @app.post("/api/colorize")
 def colorize_image():
+    request_started = perf_counter()
     _cleanup_outputs()
     upload = request.files.get("image")
     if upload is None:
@@ -201,9 +211,11 @@ def colorize_image():
     original_name = Path(upload.filename or "old-photo").stem
     safe_stem = "".join(ch for ch in original_name if ch.isalnum() or ch in "-_ ").strip()
     safe_stem = safe_stem[:40] or "old-photo"
-    download_name = f"{safe_stem}-colorized.png"
+    download_name = f"{safe_stem}-colorized.jpg"
     image_url = _write_result(result, result_id)
     _store_base(result_id, base, download_name)
+    metrics = dict(result.metrics)
+    metrics["processing_ms"] = round((perf_counter() - request_started) * 1000)
 
     return jsonify(
         {
@@ -211,7 +223,7 @@ def colorize_image():
             "result_id": result_id,
             "image_url": image_url,
             "download_name": download_name,
-            "metrics": result.metrics,
+            "metrics": metrics,
             "live_adjustable": True,
         }
     )
@@ -219,6 +231,7 @@ def colorize_image():
 
 @app.post("/api/adjust")
 def adjust_result():
+    request_started = perf_counter()
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         return jsonify({"ok": False, "error": "参数格式无效"}), 400
@@ -240,13 +253,16 @@ def adjust_result():
         app.logger.exception("Live preview failed")
         return jsonify({"ok": False, "error": f"预览更新失败：{exc}"}), 500
 
+    metrics = dict(result.metrics)
+    metrics["processing_ms"] = round((perf_counter() - request_started) * 1000)
+
     return jsonify(
         {
             "ok": True,
             "result_id": result_id,
             "image_url": image_url,
             "download_name": download_name,
-            "metrics": result.metrics,
+            "metrics": metrics,
             "live_preview": True,
         }
     )

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 import os
 from pathlib import Path
@@ -68,6 +69,10 @@ class PhotoColorizer:
         self.input_size = input_size
         self._load_lock = Lock()
         self._inference_lock = Lock()
+        self._denoise_executor = ThreadPoolExecutor(
+            max_workers=1,
+            thread_name_prefix="photo-denoise",
+        )
         self._session: ort.InferenceSession | None = None
         self._input_name: str | None = None
 
@@ -96,7 +101,7 @@ class PhotoColorizer:
 
             session_options = ort.SessionOptions()
             session_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-            session_options.intra_op_num_threads = max(1, min(4, os.cpu_count() or 2))
+            session_options.intra_op_num_threads = max(1, min(8, os.cpu_count() or 2))
             session = ort.InferenceSession(
                 str(self.model_dir / "siggraph17-fp16.onnx"),
                 sess_options=session_options,
@@ -104,6 +109,9 @@ class PhotoColorizer:
             )
             self._session = session
             self._input_name = session.get_inputs()[0].name
+            warmup = np.full((self.input_size, self.input_size), 128, dtype=np.uint8)
+            with self._inference_lock:
+                self._predict_ab(warmup)
 
     def colorize(
         self,
@@ -124,12 +132,13 @@ class PhotoColorizer:
         self.load()
         source_lab = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2LAB)
         source_l = source_lab[:, :, 0].copy()
-        denoised_l, denoise_level = _denoise_luminance(source_l)
+        denoise_future = self._denoise_executor.submit(_denoise_luminance, source_l)
 
         started = perf_counter()
         with self._inference_lock:
             ab = self._predict_ab(source_l)
         inference_ms = (perf_counter() - started) * 1000
+        denoised_l, denoise_level = denoise_future.result()
 
         return ColorizationBase(
             source_l=source_l,
@@ -198,6 +207,7 @@ class PhotoColorizer:
         output_l = cv2.cvtColor(output, cv2.COLOR_BGR2LAB)[:, :, 0]
         metrics: dict[str, object] = {
             "processing_ms": round(elapsed_ms),
+            "postprocess_ms": round(elapsed_ms),
             "model_inference_ms": round(inference_ms),
             "input_width": width,
             "input_height": height,
@@ -244,6 +254,14 @@ class PhotoColorizer:
 
 
 def _colorfulness(image_bgr: np.ndarray) -> float:
+    height, width = image_bgr.shape[:2]
+    scale = min(1.0, 512.0 / max(height, width))
+    if scale < 1.0:
+        image_bgr = cv2.resize(
+            image_bgr,
+            (max(1, round(width * scale)), max(1, round(height * scale))),
+            interpolation=cv2.INTER_AREA,
+        )
     b, g, r = cv2.split(image_bgr.astype(np.float32))
     rg = r - g
     yb = 0.5 * (r + g) - b
@@ -267,13 +285,30 @@ def _denoise_luminance(lightness: np.ndarray) -> tuple[np.ndarray, float]:
     median = float(np.median(laplacian))
     mad = float(np.median(np.abs(laplacian - median)))
     strength = float(np.clip(mad * 1.5, 6.0, 12.0))
+    denoise_scale = min(1.0, 1000.0 / max(height, width))
+    denoise_input = lightness
+    if denoise_scale < 1.0:
+        denoise_input = cv2.resize(
+            lightness,
+            (
+                max(1, round(width * denoise_scale)),
+                max(1, round(height * denoise_scale)),
+            ),
+            interpolation=cv2.INTER_AREA,
+        )
     denoised = cv2.fastNlMeansDenoising(
-        lightness,
+        denoise_input,
         None,
         h=strength,
         templateWindowSize=7,
         searchWindowSize=21,
     )
+    if denoised.shape != lightness.shape:
+        denoised = cv2.resize(
+            denoised,
+            (width, height),
+            interpolation=cv2.INTER_CUBIC,
+        )
     return denoised, strength
 
 
